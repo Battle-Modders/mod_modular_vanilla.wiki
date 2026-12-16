@@ -14,11 +14,6 @@ Vanilla sets the action points during `onUpdate` which makes changes from other 
 ## Lindwurm Body being null during Tail death
 Keep a strong reference to the body while the lindwurm_tail is being killed and only nullify it with a delayed event. Otherwise attempts to call `_targetEntity.getCurrentProperties()` in things such as `skill.onTargetHit` result in an exception because `m.Body` has become null and lindwurm tail tries to return `m.Body.m.CurrentProperties` in its `getCurrentProperties()`. Vanilla gets around this issue by manually checking for `isKindOf(target, "lindwurm_tail")` in `cleave.nut` which is ugly. With our fix no such workaround is necessary and the properties can be accessed during skill_container events without any crash or error.
 
-## Null check for `_targetEntity` in `spider_racial.onAnySkillUsed`
-Bug report: https://steamcommunity.com/app/365360/discussions/1/652585180866921562/
-
-Vanilla is missing a null check for `_targetEntity` in this function before attempting to do `_targetEntity.getSkills()`. This does not cause any issues in vanilla but can lead to exceptions in mods in certain cases. We have added a null check.
-
 ## Set corpse.Faction for all dying actors
 Bug report: https://steamcommunity.com/app/365360/discussions/0/652585529159813893/
 
@@ -39,27 +34,85 @@ Bug report: https://steamcommunity.com/app/365360/discussions/1/6852389752034876
 
 This does not affect vanilla because goblin_wolfrider is never allied to player. But for mods this causes issues. Goblin Wolfrider does not properly flip or adjust offset of its sprites and appears bad when allied with player. The goblin faces one direction and the wolf faces the other direction. We add logic to flip and adjust offset of the relevant sprites using the `onFactionChanged` function.
 
-## Champion names being set after equipping their named items
-Bug report: https://steamcommunity.com/app/365360/discussions/1/684115754759673570/
-
-Vanilla has this thing where named items have a chance to be named after a champion. This is done during the `onEquip` function of the named weapon. But, vanilla sets the name of the champion after he equips the item. This results in the item being named in a generic way e.g. "Hedge Knight's Sword" instead of using the Hedge Knight's champion name. We fix this by overwriting the `tactical_entity_manager.setupEntity` function to set the name of the champion before calling `makeMiniboss`.
-
 ## `charm_skill` being able to target invalid targets
 Bug report: https://steamcommunity.com/app/365360/discussions/1/685239996035115001/
 
 Vanilla is missing an `onVerifyTarget` definition in `charm_skill` and this allows Hexen to use it on invalid targets e.g. those with `MoraleState.Ignore`. This allows Hexen to charm hostile skeletons and zombies. We fix this by adding the `onVerifyTarget` function.
 
-## Character inventory items being slightly blurry
-Bug report: https://steamcommunity.com/app/365360/discussions/1/682992000385997296/
-
-Vanilla applies a slight downscaling to character inventory items which can cause them to look blurry. We remove this.
-
-## `onVerifyTarget` in `actor.onMovementInZoneOfControl`
-Bug report: https://steamcommunity.com/app/365360/discussions/1/764059330564682654/
-
-Vanilla does not check if the AOO is actually usable on the target tile. We add this check.
-
 ## `item.clearSkills()` removing skills before SkillPtrs is cleared
 Bug report: https://steamcommunity.com/app/365360/discussions/1/604159344068529469/
 
 Vanilla removes each skill in `m.SkillPtrs` via `skill_container.remove` which immediately calls update on skill container before clearing `m.SkillPtrs` which can lead to errors if a skill accesses skills which are removed from the skill container but still present in the item's `m.SkillPtrs` and tries to do anything with that skill's `getContainer()` which would be null at that point. We fix this by calling `removeSelf()` on all the item's skills, then clearing `m.SkillPtrs` and then doing a single `skill_container.update`.
+
+## `ai_attack_default` missing `actives.assault` in `PossibleSkills`
+Bug report: https://steamcommunity.com/app/365360/discussions/1/570431182094874419/
+
+Vanilla adds `actives.poleaxe_attack` to `m.PossibleSkills`, which is wrong as the actual ID of the skill is `actives.assault`. We add `actives.assault` to `m.PossibleSkills`.
+
+## `Const.Injury.All` missing Burning injuries
+Bug report: https://steamcommunity.com/app/365360/discussions/1/800093196998962179/
+
+Vanilla does not add `::Const.Injury.Burning` injuries to `::Const.Injury.All`. We extend `::Const.Injury.All` with `::Const.Injury.Burning`.
+
+## `Const.Tactical.LocationTemplate` shallow cloning
+Bug report: https://steamcommunity.com/app/365360/discussions/1/841753627754294975/
+
+In some cases in vanilla (e.g. `arena_contract`), the `LocationTemplate.Template` array inside is not properly cloned and ends up having an overwritten value. We fix this by overwriting the `_cloned` metamethod on `::Const.Tactical.LocationTemplate` to recursively deep-clone the entire template.
+
+## `turn_sequence_bar.onEntityEnteredFirstSlotFully` visibility after off-turn movement
+Bug report: https://steamcommunity.com/app/365360/discussions/1/572683616243503771/
+
+Vanilla `actor.onMovementFinish` overwrites the `IsVisibleForEntity` of tiles with the vision of the moving actor and then restores it for the active entity, but `getActiveEntity()` returns `null` while the turn sequence bar is locked during a turn change. An actor moved at that time (e.g. pushed off a corpse resurrecting at the start of a round) leaves the active entity with wrong visibility, causing "Invalid target!" even against adjacent enemies. We track the actor for whom `updateVisibility` was last called and re-update visibility for the active entity in `onEntityEnteredFirstSlotFully` once the bar is unlocked.
+
+## `player.MV_addTraits` trait selection
+Vanilla iterates only 10 times and keeps rolling random traits from `::Const.CharacterTraits` until it finds one that returns `false` for `isExcluded`, which can sometimes lead to fewer traits than desired. We replace this logic by building a filtered list of valid, non-excluded traits so the requested amount is added reliably (and filter existing traits using `isKindOf` for `character_background` or `character_trait` so skills with the `Trait` type that are neither do not error on `isExcluded`).
+
+## `tavern_building` not persisting `LastRumor` across save/load
+Bug report: https://steamcommunity.com/app/365360/discussions/1/570415959124302855/
+
+Vanilla does not serialize `m.LastRumor` on tavern buildings. We persist `m.LastRumor` in the settlement's flags in `onSettlementEntered` and `getRumor` (since world entity flags are serialized before buildings) and restore it in `onDeserialize`.
+
+## `build_goblin_camp_action` passing `minY` as `_minDistToEnemyLocations`
+Bug report: https://steamcommunity.com/app/365360/discussions/1/572682348339051498/
+
+When building a goblin settlement, vanilla calls `getTileToSpawnLocation` while skipping two arguments, so `minY` (`0.0`, or `0.2` with the Blazing Deserts DLC) ends up as `_minDistToEnemyLocations`. This lets goblin settlements spawn right next to enemy locations and ignores the intended `minY`. Since vanilla passes whole numbers for all distances, we detect a `float` in `_minDistToEnemyLocations`, move it back to `_minY`, and restore `_minDistToEnemyLocations` to the default `7`.
+
+## `named_estoc` and `named_poleaxe` calling `weapon.onEquip` instead of `named_weapon.onEquip`
+Bug report: https://steamcommunity.com/app/365360/discussions/1/570431182094877691/
+
+In vanilla, `named_estoc.onEquip` and `named_poleaxe.onEquip` call `this.weapon.onEquip()` instead of `this.named_weapon.onEquip()`. We fix both to call `this.named_weapon.onEquip()`.
+
+## `assault_skill` keeping name as "Impale" after use
+Bug report: https://steamcommunity.com/app/365360/discussions/1/570431182094876559/
+
+Vanilla sets the skill's name to `"Impale"` after every use. We reset the `Name` field in `onUse` (for when no second attack was performed) and in `setImpaleInfo` after the second attack.
+
+## `cascade_skill` and `hail_skill` missing container null check in delayed attacks
+Bug report: https://steamcommunity.com/app/365360/discussions/1/796714540884570662/
+
+Vanilla's scheduled delayed attack functions do not check whether `_skill.getContainer()` is null. While this doesn't cause problems in vanilla, it can cause issues with mods that use these skills for delayed attacks. We add `!::MSU.isNull(_skill.getContainer())` checks.
+
+## Skills using `TimeUnit.Real` instead of `TimeUnit.Virtual` for scheduled events
+Bug report: https://steamcommunity.com/app/365360/discussions/1/841753826211060610/
+
+Vanilla uses `TimeUnit.Real` to schedule events during skill usage in several skills (`corpse_explosion_skill`, `fire_mortar_skill`, `geomancy_once_skill`, `lightning_storm_skill`, `throw_acid_flask`, `throw_daze_bomb_skill`, `throw_fire_bomb_skill`, `throw_holy_water`, and `throw_smoke_bomb_skill`), which can lead to issues. We change these scheduled events to use `TimeUnit.Virtual` (and in the thrown flask/bomb skills, sync the event delay with `spawnProjectileEffect`).
+
+## `slash_lightning` triggering lightning on riposte when attacker dies
+Bug report: https://steamcommunity.com/app/365360/discussions/1/841752762653941021/
+
+Slash Lightning is not meant to trigger lightning during riposte attacks, but in vanilla if the attacker dies to a riposte hit, the active entity becomes `null` and lightning triggers. We fix this by running a simple attack without lightning in `onUse` when the skill user is not the active entity in `TurnSequenceBar`.
+
+## `voice_of_davkul_skill` missing null check for `Background`
+Bug report: https://steamcommunity.com/app/365360/discussions/1/764060301066826191/
+
+Vanilla does not check if `a.getBackground()` is null before calling `getID()`, which is relevant for player characters without a background (e.g. `envoy` and `firstborn`). We add a `!::MSU.isNull(a.getBackground())` check in `onUse`.
+
+## `skill.getFatigueCost` floating point precision issue
+Bug report: https://steamcommunity.com/app/365360/discussions/1/796712966523236445/
+
+A floating point precision problem can sometimes cause `ceil` in `getFatigueCost` to increase fatigue cost by 1. We fix this by rounding the value inside `ceil` to 1 decimal place before ceiling it.
+
+## `tactical_state.onFinish` missing skill container update for player roster
+Bug report: https://steamcommunity.com/app/365360/discussions/1/590691400522293303/
+
+Vanilla does not trigger a skill container update for bros after they have been removed from the combat map, which can lead to lingering effects on bros after combat. We fix this by calling `bro.getSkills().update()` for every bro in the player roster in `onFinish`.
